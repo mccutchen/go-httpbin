@@ -13,4 +13,5 @@ FROM harbor.corp.rs.com/opsgroup/gcr.io/distroless/static:nonroot
 COPY --from=build /go/src/github.com/mccutchen/go-httpbin/dist/go-httpbin* /bin/
 
 EXPOSE 8080
+
 CMD ["/bin/go-httpbin"]
