@@ -104,7 +104,7 @@ variables (or a combination of the two):
 | `-allowed-redirect-domains` | `ALLOWED_REDIRECT_DOMAINS` | Comma-separated list of domains the /redirect-to endpoint will allow | |
 | `-exclude-headers` | `EXCLUDE_HEADERS` | Drop platform-specific headers. Comma-separated list of headers key to drop, supporting wildcard suffix matching. For example: `"foo,bar,x-fc-*"` | - |
 | `-host` | `HOST` | Host to listen on | 0.0.0.0 |
-| `-https-cert-file` | `HTTPS_CERT_FILE` | HTTPS Server certificate file | |
+| `-https-cert-file` | `HTTPS_CERT_FILE` | HTTPS Server certificate file (certificate and key are reloaded automatically when either file changes) | |
 | `-https-key-file` | `HTTPS_KEY_FILE` | HTTPS Server private key file | |
 | `-log-format` | `LOG_FORMAT` | Log format (text or json) | text |
 | `-log-level` | `LOG_LEVEL` | Logging level (DEBUG, INFO, WARN, ERROR, OFF)  | INFO |

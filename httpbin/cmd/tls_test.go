@@ -23,414 +23,229 @@ import (
 	"github.com/mccutchen/go-httpbin/v2/internal/testing/assert"
 )
 
-func generateTestCert(t *testing.T, commonName string) ([]byte, []byte) {
+var discardLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+// generateTestCert returns a PEM-encoded self-signed certificate and private
+// key with the given common name.
+func generateTestCert(t *testing.T, commonName string) (certPEM, keyPEM []byte) {
 	t.Helper()
 
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatalf("failed to generate private key: %s", err)
-	}
-
-	serialNumber, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-	if err != nil {
-		t.Fatalf("failed to generate serial number: %s", err)
-	}
+	assert.NilError(t, err)
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	assert.NilError(t, err)
 
 	template := x509.Certificate{
-		SerialNumber: serialNumber,
-		Subject: pkix.Name{
-			CommonName: commonName,
-		},
-		NotBefore:             time.Now().Add(-1 * time.Hour),
-		NotAfter:              time.Now().Add(24 * time.Hour),
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
-		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
-		DNSNames:              []string{"localhost", commonName},
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: commonName},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+		DNSNames:     []string{"localhost"},
 	}
+	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &priv.PublicKey, priv)
+	assert.NilError(t, err)
+	keyDER, err := x509.MarshalECPrivateKey(priv)
+	assert.NilError(t, err)
 
-	derBytes, err := x509.CreateCertificate(rand.Reader, &template, &template, &priv.PublicKey, priv)
-	if err != nil {
-		t.Fatalf("failed to create certificate: %s", err)
-	}
-
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
-
-	privBytes, err := x509.MarshalECPrivateKey(priv)
-	if err != nil {
-		t.Fatalf("failed to marshal private key: %s", err)
-	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: privBytes})
-
-	return certPEM, keyPEM
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 }
 
-func getCertCommonName(t *testing.T, cert *tls.Certificate) string {
+func writeFile(t *testing.T, path string, data []byte) {
 	t.Helper()
-	if len(cert.Certificate) == 0 {
-		t.Fatal("empty certificate chain")
-	}
+	assert.NilError(t, os.WriteFile(path, data, 0o600))
+}
+
+// writeKeyPair generates a new certificate with the given common name and
+// writes it and its key to certFile and keyFile.
+func writeKeyPair(t *testing.T, certFile, keyFile, commonName string) {
+	t.Helper()
+	certPEM, keyPEM := generateTestCert(t, commonName)
+	writeFile(t, certFile, certPEM)
+	writeFile(t, keyFile, keyPEM)
+}
+
+// keyPairPaths returns cert and key file paths in a new temp dir.
+func keyPairPaths(t *testing.T) (certFile, keyFile string) {
+	dir := t.TempDir()
+	return filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key")
+}
+
+func commonName(t *testing.T, cert *tls.Certificate) string {
+	t.Helper()
 	x509Cert, err := x509.ParseCertificate(cert.Certificate[0])
-	if err != nil {
-		t.Fatalf("failed to parse x509 certificate: %s", err)
-	}
+	assert.NilError(t, err)
 	return x509Cert.Subject.CommonName
+}
+
+func assertServes(t *testing.T, r *certReloader, wantCN string) {
+	t.Helper()
+	cert, err := r.GetCertificate(nil)
+	assert.NilError(t, err)
+	assert.Equal(t, commonName(t, cert), wantCN, "unexpected certificate")
 }
 
 func TestCertReloader_InitialLoad(t *testing.T) {
 	t.Parallel()
 
-	tempDir := t.TempDir()
-	certFile := filepath.Join(tempDir, "server.crt")
-	keyFile := filepath.Join(tempDir, "server.key")
+	certFile, keyFile := keyPairPaths(t)
+	writeKeyPair(t, certFile, keyFile, "initial")
+	dir := filepath.Dir(certFile)
 
-	certPEM, keyPEM := generateTestCert(t, "initial-test")
-	if err := os.WriteFile(certFile, certPEM, 0o600); err != nil {
-		t.Fatalf("failed to write cert file: %s", err)
-	}
-	if err := os.WriteFile(keyFile, keyPEM, 0o600); err != nil {
-		t.Fatalf("failed to write key file: %s", err)
-	}
-
-	// Happy path
-	reloader, err := newCertReloader(certFile, keyFile, nil)
+	reloader, err := newCertReloader(certFile, keyFile, discardLogger)
 	assert.NilError(t, err)
+	assertServes(t, reloader, "initial")
 
-	cert, err := reloader.GetCertificate(nil)
-	assert.NilError(t, err)
-	assert.Equal(t, getCertCommonName(t, cert), "initial-test", "certificate common name mismatch")
-
-	// Missing cert file
-	_, err = newCertReloader(filepath.Join(tempDir, "nonexistent.crt"), keyFile, nil)
-	if err == nil {
-		t.Fatal("expected error for nonexistent cert file, got nil")
-	}
-
-	// Missing key file
-	_, err = newCertReloader(certFile, filepath.Join(tempDir, "nonexistent.key"), nil)
-	if err == nil {
-		t.Fatal("expected error for nonexistent key file, got nil")
-	}
-
-	// Corrupted cert file
-	corruptedCertFile := filepath.Join(tempDir, "corrupted.crt")
-	if err := os.WriteFile(corruptedCertFile, []byte("bad-pem-data"), 0o600); err != nil {
-		t.Fatalf("failed to write corrupted cert: %s", err)
-	}
-	_, err = newCertReloader(corruptedCertFile, keyFile, nil)
-	if err == nil {
-		t.Fatal("expected error for corrupted cert file, got nil")
-	}
-
-	// Mismatched private key
+	corruptFile := filepath.Join(dir, "corrupt.crt")
+	writeFile(t, corruptFile, []byte("bad-pem-data"))
 	_, otherKeyPEM := generateTestCert(t, "other")
-	mismatchedKeyFile := filepath.Join(tempDir, "mismatched.key")
-	if err := os.WriteFile(mismatchedKeyFile, otherKeyPEM, 0o600); err != nil {
-		t.Fatalf("failed to write mismatched key: %s", err)
+	mismatchedKeyFile := filepath.Join(dir, "mismatched.key")
+	writeFile(t, mismatchedKeyFile, otherKeyPEM)
+
+	errorCases := map[string]struct{ certFile, keyFile string }{
+		"missing cert":   {filepath.Join(dir, "missing.crt"), keyFile},
+		"missing key":    {certFile, filepath.Join(dir, "missing.key")},
+		"corrupt cert":   {corruptFile, keyFile},
+		"mismatched key": {certFile, mismatchedKeyFile},
 	}
-	_, err = newCertReloader(certFile, mismatchedKeyFile, nil)
-	if err == nil {
-		t.Fatal("expected error for mismatched key, got nil")
+	for name, tc := range errorCases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := newCertReloader(tc.certFile, tc.keyFile, discardLogger); err == nil {
+				t.Fatal("expected error, got nil")
+			}
+		})
 	}
 }
 
-func TestCertReloader_ReloadOnUpdate(t *testing.T) {
+func TestCertReloader_ReloadAndFallback(t *testing.T) {
 	t.Parallel()
 
-	tempDir := t.TempDir()
-	certFile := filepath.Join(tempDir, "server.crt")
-	keyFile := filepath.Join(tempDir, "server.key")
+	certFile, keyFile := keyPairPaths(t)
+	writeKeyPair(t, certFile, keyFile, "v1")
 
-	certPEM1, keyPEM1 := generateTestCert(t, "cert-v1")
-	if err := os.WriteFile(certFile, certPEM1, 0o600); err != nil {
-		t.Fatalf("failed to write cert1: %s", err)
-	}
-	if err := os.WriteFile(keyFile, keyPEM1, 0o600); err != nil {
-		t.Fatalf("failed to write key1: %s", err)
-	}
-
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	reloader, err := newCertReloader(certFile, keyFile, logger)
+	reloader, err := newCertReloader(certFile, keyFile, discardLogger)
 	assert.NilError(t, err)
+	assertServes(t, reloader, "v1")
 
-	cert1, err := reloader.GetCertificate(nil)
-	assert.NilError(t, err)
-	assert.Equal(t, getCertCommonName(t, cert1), "cert-v1", "expected cert-v1")
+	writeKeyPair(t, certFile, keyFile, "v2")
+	assertServes(t, reloader, "v2")
 
-	// Sleep briefly to ensure filesystem modification time differs
-	time.Sleep(20 * time.Millisecond)
+	// A corrupt cert file keeps the last good certificate in service
+	writeFile(t, certFile, []byte("invalid-certificate-bytes"))
+	assertServes(t, reloader, "v2")
 
-	// Write updated certificate and key
-	certPEM2, keyPEM2 := generateTestCert(t, "cert-v2")
-	if err := os.WriteFile(certFile, certPEM2, 0o600); err != nil {
-		t.Fatalf("failed to write cert2: %s", err)
-	}
-	if err := os.WriteFile(keyFile, keyPEM2, 0o600); err != nil {
-		t.Fatalf("failed to write key2: %s", err)
-	}
+	// A missing key file keeps the last good certificate in service
+	assert.NilError(t, os.Remove(keyFile))
+	assertServes(t, reloader, "v2")
 
-	cert2, err := reloader.GetCertificate(nil)
-	assert.NilError(t, err)
-	assert.Equal(t, getCertCommonName(t, cert2), "cert-v2", "expected cert-v2 after file update")
-}
-
-func TestCertReloader_FallbackOnError(t *testing.T) {
-	t.Parallel()
-
-	tempDir := t.TempDir()
-	certFile := filepath.Join(tempDir, "server.crt")
-	keyFile := filepath.Join(tempDir, "server.key")
-
-	certPEM1, keyPEM1 := generateTestCert(t, "cert-valid")
-	if err := os.WriteFile(certFile, certPEM1, 0o600); err != nil {
-		t.Fatalf("failed to write cert1: %s", err)
-	}
-	if err := os.WriteFile(keyFile, keyPEM1, 0o600); err != nil {
-		t.Fatalf("failed to write key1: %s", err)
-	}
-
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	reloader, err := newCertReloader(certFile, keyFile, logger)
-	assert.NilError(t, err)
-
-	cert, err := reloader.GetCertificate(nil)
-	assert.NilError(t, err)
-	assert.Equal(t, getCertCommonName(t, cert), "cert-valid", "expected cert-valid")
-
-	time.Sleep(20 * time.Millisecond)
-
-	// Overwrite cert file with corrupt data
-	if err := os.WriteFile(certFile, []byte("invalid-certificate-bytes"), 0o600); err != nil {
-		t.Fatalf("failed to write corrupted cert: %s", err)
-	}
-
-	// Reloader should keep serving the valid cached certificate instead of returning error
-	certFallback, err := reloader.GetCertificate(nil)
-	assert.NilError(t, err)
-	assert.Equal(t, getCertCommonName(t, certFallback), "cert-valid", "expected fallback to cached valid cert")
-
-	time.Sleep(20 * time.Millisecond)
-
-	// Overwrite with new valid certificate
-	certPEM2, keyPEM2 := generateTestCert(t, "cert-recovered")
-	if err := os.WriteFile(certFile, certPEM2, 0o600); err != nil {
-		t.Fatalf("failed to write cert2: %s", err)
-	}
-	if err := os.WriteFile(keyFile, keyPEM2, 0o600); err != nil {
-		t.Fatalf("failed to write key2: %s", err)
-	}
-
-	certRecovered, err := reloader.GetCertificate(nil)
-	assert.NilError(t, err)
-	assert.Equal(t, getCertCommonName(t, certRecovered), "cert-recovered", "expected reload of recovered cert")
+	// Recovery picks up the new certificate
+	writeKeyPair(t, certFile, keyFile, "v3")
+	assertServes(t, reloader, "v3")
 }
 
 func TestCertReloader_Symlinks(t *testing.T) {
 	t.Parallel()
 
-	tempDir := t.TempDir()
-	v1Dir := filepath.Join(tempDir, "v1")
-	v2Dir := filepath.Join(tempDir, "v2")
-	if err := os.Mkdir(v1Dir, 0o755); err != nil {
-		t.Fatalf("failed to create v1 dir: %s", err)
-	}
-	if err := os.Mkdir(v2Dir, 0o755); err != nil {
-		t.Fatalf("failed to create v2 dir: %s", err)
-	}
-
-	certPEM1, keyPEM1 := generateTestCert(t, "symlink-v1")
-	if err := os.WriteFile(filepath.Join(v1Dir, "server.crt"), certPEM1, 0o600); err != nil {
-		t.Fatalf("failed to write v1 cert: %s", err)
-	}
-	if err := os.WriteFile(filepath.Join(v1Dir, "server.key"), keyPEM1, 0o600); err != nil {
-		t.Fatalf("failed to write v1 key: %s", err)
+	// Mimic the layout Kubernetes uses for mounted secrets:
+	//   server.crt -> data/server.crt, data -> v1
+	// and rotate by atomically repointing data -> v2.
+	dir := t.TempDir()
+	for _, version := range []string{"v1", "v2"} {
+		versionDir := filepath.Join(dir, version)
+		assert.NilError(t, os.Mkdir(versionDir, 0o755))
+		writeKeyPair(t, filepath.Join(versionDir, "server.crt"), filepath.Join(versionDir, "server.key"), version)
 	}
 
-	certPEM2, keyPEM2 := generateTestCert(t, "symlink-v2")
-	if err := os.WriteFile(filepath.Join(v2Dir, "server.crt"), certPEM2, 0o600); err != nil {
-		t.Fatalf("failed to write v2 cert: %s", err)
-	}
-	if err := os.WriteFile(filepath.Join(v2Dir, "server.key"), keyPEM2, 0o600); err != nil {
-		t.Fatalf("failed to write v2 key: %s", err)
-	}
+	dataLink := filepath.Join(dir, "data")
+	assert.NilError(t, os.Symlink(filepath.Join(dir, "v1"), dataLink))
+	certFile, keyFile := filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key")
+	assert.NilError(t, os.Symlink(filepath.Join(dataLink, "server.crt"), certFile))
+	assert.NilError(t, os.Symlink(filepath.Join(dataLink, "server.key"), keyFile))
 
-	// Create symlink data -> v1
-	dataSymlink := filepath.Join(tempDir, "data")
-	if err := os.Symlink(v1Dir, dataSymlink); err != nil {
-		t.Fatalf("failed to create data symlink: %s", err)
-	}
-
-	certFile := filepath.Join(tempDir, "server.crt")
-	keyFile := filepath.Join(tempDir, "server.key")
-	if err := os.Symlink(filepath.Join(dataSymlink, "server.crt"), certFile); err != nil {
-		t.Fatalf("failed to create cert symlink: %s", err)
-	}
-	if err := os.Symlink(filepath.Join(dataSymlink, "server.key"), keyFile); err != nil {
-		t.Fatalf("failed to create key symlink: %s", err)
-	}
-
-	reloader, err := newCertReloader(certFile, keyFile, nil)
+	reloader, err := newCertReloader(certFile, keyFile, discardLogger)
 	assert.NilError(t, err)
+	assertServes(t, reloader, "v1")
 
-	cert1, err := reloader.GetCertificate(nil)
-	assert.NilError(t, err)
-	assert.Equal(t, getCertCommonName(t, cert1), "symlink-v1", "expected symlink-v1")
-
-	time.Sleep(20 * time.Millisecond)
-
-	// Atomically switch data symlink -> v2 (typical Kubernetes secret rotation pattern)
-	dataTmpSymlink := filepath.Join(tempDir, "data_tmp")
-	if err := os.Symlink(v2Dir, dataTmpSymlink); err != nil {
-		t.Fatalf("failed to create data_tmp symlink: %s", err)
-	}
-	if err := os.Rename(dataTmpSymlink, dataSymlink); err != nil {
-		t.Fatalf("failed to rename symlink: %s", err)
-	}
-
-	cert2, err := reloader.GetCertificate(nil)
-	assert.NilError(t, err)
-	assert.Equal(t, getCertCommonName(t, cert2), "symlink-v2", "expected symlink-v2 after symlink swap")
+	tmpLink := filepath.Join(dir, "data_tmp")
+	assert.NilError(t, os.Symlink(filepath.Join(dir, "v2"), tmpLink))
+	assert.NilError(t, os.Rename(tmpLink, dataLink))
+	assertServes(t, reloader, "v2")
 }
 
 func TestCertReloader_Concurrency(t *testing.T) {
 	t.Parallel()
 
-	tempDir := t.TempDir()
-	certFile := filepath.Join(tempDir, "server.crt")
-	keyFile := filepath.Join(tempDir, "server.key")
+	certFile, keyFile := keyPairPaths(t)
+	writeKeyPair(t, certFile, keyFile, "concurrent-0")
 
-	certPEM, keyPEM := generateTestCert(t, "concurrent-0")
-	if err := os.WriteFile(certFile, certPEM, 0o600); err != nil {
-		t.Fatalf("failed to write cert: %s", err)
-	}
-	if err := os.WriteFile(keyFile, keyPEM, 0o600); err != nil {
-		t.Fatalf("failed to write key: %s", err)
-	}
-
-	reloader, err := newCertReloader(certFile, keyFile, nil)
+	reloader, err := newCertReloader(certFile, keyFile, discardLogger)
 	assert.NilError(t, err)
 
+	done := make(chan struct{})
 	var wg sync.WaitGroup
-	stopCh := make(chan struct{})
-
-	// Readers calling GetCertificate concurrently
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 8 {
+		wg.Go(func() {
 			for {
 				select {
-				case <-stopCh:
+				case <-done:
 					return
 				default:
-					cert, err := reloader.GetCertificate(nil)
-					if err != nil {
-						t.Errorf("unexpected error in concurrent reader: %s", err)
-						return
-					}
-					if cert == nil {
-						t.Error("expected non-nil certificate")
+					if cert, err := reloader.GetCertificate(nil); err != nil || cert == nil {
+						t.Errorf("GetCertificate() = %v, %v", cert, err)
 						return
 					}
 				}
 			}
-		}()
+		})
 	}
-
-	// Writer updating certificates
 	for i := 1; i <= 5; i++ {
-		time.Sleep(10 * time.Millisecond)
-		newCertPEM, newKeyPEM := generateTestCert(t, fmt.Sprintf("concurrent-%d", i))
-		if err := os.WriteFile(certFile, newCertPEM, 0o600); err != nil {
-			t.Fatalf("failed to update cert: %s", err)
-		}
-		if err := os.WriteFile(keyFile, newKeyPEM, 0o600); err != nil {
-			t.Fatalf("failed to update key: %s", err)
-		}
+		writeKeyPair(t, certFile, keyFile, fmt.Sprintf("concurrent-%d", i))
 	}
-
-	close(stopCh)
+	close(done)
 	wg.Wait()
+
+	assertServes(t, reloader, "concurrent-5")
 }
 
 func TestCertReloader_LiveHTTPS(t *testing.T) {
 	t.Parallel()
 
-	tempDir := t.TempDir()
-	certFile := filepath.Join(tempDir, "server.crt")
-	keyFile := filepath.Join(tempDir, "server.key")
+	certFile, keyFile := keyPairPaths(t)
+	writeKeyPair(t, certFile, keyFile, "live-1")
 
-	certPEM1, keyPEM1 := generateTestCert(t, "live-cert-1")
-	if err := os.WriteFile(certFile, certPEM1, 0o600); err != nil {
-		t.Fatalf("failed to write cert1: %s", err)
-	}
-	if err := os.WriteFile(keyFile, keyPEM1, 0o600); err != nil {
-		t.Fatalf("failed to write key1: %s", err)
-	}
-
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	reloader, err := newCertReloader(certFile, keyFile, logger)
+	reloader, err := newCertReloader(certFile, keyFile, discardLogger)
 	assert.NilError(t, err)
 
+	// Serve the same way listenAndServeGracefully does. (httptest's StartTLS
+	// would inject its own certificate, bypassing GetCertificate.)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("failed to listen: %s", err)
-	}
-	defer ln.Close()
-
+	assert.NilError(t, err)
 	srv := &http.Server{
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("ok"))
-		}),
-		TLSConfig: &tls.Config{
-			GetCertificate: reloader.GetCertificate,
-		},
+		Handler:   http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+		TLSConfig: &tls.Config{GetCertificate: reloader.GetCertificate},
 	}
-
-	serverDone := make(chan error, 1)
-	go func() {
-		serverDone <- srv.ServeTLS(ln, "", "")
-	}()
-	defer func() {
-		_ = srv.Close()
-		<-serverDone
-	}()
+	go func() { _ = srv.ServeTLS(ln, "", "") }()
+	defer srv.Close()
+	url := "https://" + ln.Addr().String()
 
 	client := &http.Client{
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true,
-			},
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // self-signed test certs
 			DisableKeepAlives: true,
 		},
 	}
-
-	url := fmt.Sprintf("https://%s/", ln.Addr().String())
-
-	// First request: should receive live-cert-1
-	resp1, err := client.Get(url)
-	assert.NilError(t, err)
-	defer resp1.Body.Close()
-	assert.Equal(t, resp1.StatusCode, http.StatusOK, "unexpected status code")
-	assert.Equal(t, resp1.TLS.PeerCertificates[0].Subject.CommonName, "live-cert-1", "expected live-cert-1")
-
-	time.Sleep(20 * time.Millisecond)
-
-	// Update cert and key files
-	certPEM2, keyPEM2 := generateTestCert(t, "live-cert-2")
-	if err := os.WriteFile(certFile, certPEM2, 0o600); err != nil {
-		t.Fatalf("failed to write cert2: %s", err)
-	}
-	if err := os.WriteFile(keyFile, keyPEM2, 0o600); err != nil {
-		t.Fatalf("failed to write key2: %s", err)
+	assertPeerCN := func(want string) {
+		t.Helper()
+		resp, err := client.Get(url)
+		assert.NilError(t, err)
+		defer resp.Body.Close()
+		assert.Equal(t, resp.TLS.PeerCertificates[0].Subject.CommonName, want, "unexpected peer certificate")
 	}
 
-	// Second request: should receive live-cert-2
-	resp2, err := client.Get(url)
-	assert.NilError(t, err)
-	defer resp2.Body.Close()
-	assert.Equal(t, resp2.StatusCode, http.StatusOK, "unexpected status code")
-	assert.Equal(t, resp2.TLS.PeerCertificates[0].Subject.CommonName, "live-cert-2", "expected live-cert-2 after update")
+	assertPeerCN("live-1")
+	writeKeyPair(t, certFile, keyFile, "live-2")
+	assertPeerCN("live-2")
 }
