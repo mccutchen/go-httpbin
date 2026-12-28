@@ -493,18 +493,53 @@ func (h *HTTPBin) RedirectTo(w http.ResponseWriter, r *http.Request) {
 
 // redirectAllowed checks whether the given redirect target is permitted.
 //
-// If a hostname allowlist is configured and the target is an absolute URL,
-// its hostname must be in the allowlist.
+// If a hostname allowlist is configured, the target must be either a) an
+// absolute http(s) URL or scheme-relative URL whose hostname is in the
+// allowlist or b) a root-relative path.
 //
 // Otherwise, the target must be either an absolute or root-relative URL.
 func (h *HTTPBin) redirectAllowed(target *url.URL) bool {
-	if len(h.AllowedRedirectDomains) > 0 {
-		if host := target.Hostname(); host != "" {
-			_, ok := h.AllowedRedirectDomains[host]
-			return ok
-		}
+	if len(h.AllowedRedirectDomains) == 0 {
+		return target.IsAbs() || strings.HasPrefix(target.Path, "/")
 	}
-	return target.IsAbs() || strings.HasPrefix(target.Path, "/")
+
+	// Any target with a scheme or an authority must use http or https (or
+	// be scheme-relative) with an allowed hostname. Absolute URLs with an
+	// empty or missing authority (http:///evil.com, http:evil.com,
+	// https:/evil.com) are rejected outright, because browsers may resolve
+	// them to an attacker-controlled host.
+	if target.IsAbs() || target.Host != "" || target.Opaque != "" {
+		if target.Opaque != "" {
+			return false
+		}
+		switch target.Scheme {
+		case "", "http", "https": // url.Parse lowercases the scheme
+		default:
+			return false
+		}
+		host := target.Hostname()
+		if host == "" {
+			return false
+		}
+		_, ok := h.AllowedRedirectDomains[host]
+		return ok
+	}
+
+	// Otherwise, the target must be a plain root-relative path.
+	p := target.Path
+	if !strings.HasPrefix(p, "/") {
+		return false
+	}
+
+	// A root-relative URL with Userinfo but an empty host (e.g. "//foo@/x")
+	// would be re-serialized with a leading //, so reject it as well.
+	if target.User != nil {
+		return false
+	}
+
+	// Also reject anything browsers might interpret as scheme-relative (e.g.
+	// "///evil.com" or "/\evil.com").
+	return len(p) == 1 || (p[1] != '/' && p[1] != '\\')
 }
 
 // Cookies responds with the cookies in the incoming request
