@@ -13,7 +13,7 @@ A reasonably complete and well-tested golang port of [Kenneth Reitz][kr]'s
 
 ### Docker/OCI images
 
-Prebuilt images with [verifiable provenance][#verifying-releases] for the
+Prebuilt images with [verifiable provenance](#verifying-releases) for the
 `linux/amd64` and `linux/arm64` architectures are automatically published to
 these public registries for every tagged release:
 - [ghcr.io/mccutchen/go-httpbin][ghcr] (recommended)
@@ -168,7 +168,7 @@ deployments:
 ### Prebuilt binaries
 
 Prebuilt binaries for macOS, Linux, and Windows are [published to GitHub][rel]
-with [verifiable][#verifying-releases] signatures and build provenance
+with [verifiable](#verifying-releases) signatures and build provenance
 attestations.
 
 
