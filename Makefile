@@ -19,6 +19,15 @@ STATICCHECK := go run honnef.co/go/tools/cmd/staticcheck@2026.1
 HOST ?= 127.0.0.1
 PORT ?= 8080
 
+# Tag and architecture to use when building docker images via `make image`
+IMAGE_VERSION ?= $(shell git rev-parse --short HEAD)
+IMAGE_TAG     ?= mccutchen/go-httpbin:$(IMAGE_VERSION)
+IMAGE_ARCH    ?= $(shell go env GOARCH)
+
+# Docker build context, populated with prebuilt binaries as expected by the
+# Dockerfile
+IMAGE_CONTEXT = $(DIST_PATH)/image
+
 
 # =============================================================================
 # build
@@ -98,12 +107,26 @@ watch:
 .PHONY: watch
 
 
+# =============================================================================
+# docker images
+#
+# Note: official release images are built by goreleaser, see below.
+# =============================================================================
+image:
+	GOOS=linux GOARCH=$(IMAGE_ARCH) $(MAKE) build DIST_PATH=$(IMAGE_CONTEXT)/linux/$(IMAGE_ARCH)
+	DOCKER_BUILDKIT=1 docker build --platform linux/$(IMAGE_ARCH) -t $(IMAGE_TAG) -f Dockerfile $(IMAGE_CONTEXT)
+.PHONY: image
+
+
 # ===========================================================================
 # Release
 # ===========================================================================
 #
 # Note: Releases are built automatically via the release.yaml GitHub Actions
-# workflow when a new release is create via the GitHub UI.
+# workflow when a new version tag is pushed. See RELEASING.md for details.
+#
+# The release target creates a draft GitHub release, which must then be published
+# manually.
 #
 # The release target requires valid values for these env vars:
 #

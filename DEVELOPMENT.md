@@ -77,37 +77,40 @@ gofmt, [revive][], and [staticcheck][]:
     make lint
 
 
-## Docker images
+## Docker/OCI images
 
-To build a docker image locally:
+To build a docker image for local use:
 
     make image
 
-To build a docker image an push it to a remote repository:
+> [!NOTE]
+> Running plain old `docker build .` will not work, as the Dockerfile requires
+> the go-httpbin binary to be built on the host. So building an image requires
+> both Docker and a Go toolchain.
 
-    make imagepush
+The image will target the host's architecture by default. Use `IMAGE_ARCH` to
+override it:
+
+    make image IMAGE_ARCH=amd64
 
 By default, images will be tagged as `mccutchen/go-httpbin:${COMMIT}` with the
 current HEAD commit hash.
 
-Use `VERSION` to override the tag value
+Use `IMAGE_VERSION` to override the tag value
 
-    make imagepush VERSION=v1.2.3
+    make image IMAGE_VERSION=v1.2.3
 
-or `DOCKER_TAG` to override the remote repo and version at once:
+or `IMAGE_TAG` to override the image name and version at once:
 
-    make imagepush DOCKER_TAG=my-org/my-fork:v1.2.3
+    make image IMAGE_TAG=my-org/my-fork:v1.2.3
 
-### Automated docker image builds
-
-When a new release is created, the [Release][] GitHub Actions workflow
-automatically builds and pushes new Docker images for both linux/amd64 and
-linux/arm64 architectures.
+Official release images use the same `Dockerfile`, but are built as part of the
+[release process][] instead of via `make image`.
 
 
 [config]: /README.md#configuration
 [revive]: https://github.com/mgechev/revive
 [staticcheck]: https://staticcheck.dev/
-[Release]: /.github/workflows/release.yaml
 [Codecov]: https://app.codecov.io/gh/mccutchen/go-httpbin
 [Autobahn Testsuite]: https://github.com/crossbario/autobahn-testsuite
+[release process]: /RELEASING.md
