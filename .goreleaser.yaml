@@ -51,6 +51,17 @@ archives:
 checksum:
   name_template: 'checksums.txt'
 
+# sign the checksums file, which in turn covers every other release artifact
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - --yes
+      - "--bundle=${signature}"
+      - "${artifact}"
+
 snapshot:
   version_template: "{{ incpatch .Version }}-next"
 
@@ -58,6 +69,10 @@ release:
   draft: false
   prerelease: auto
   mode: keep-existing
+  preflight:
+    # abort before building if the token cannot publish or the release is
+    # immutable
+    fail_on_error: true
 
 dockers_v2:
   - images:
