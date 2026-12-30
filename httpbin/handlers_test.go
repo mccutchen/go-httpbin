@@ -1672,6 +1672,34 @@ func TestRedirectTo(t *testing.T) {
 			}
 		})
 	}
+
+	// Without an allowlist, any absolute or root-relative URL is allowed
+	// (i.e. /redirect-to is an open redirect by design), but other relative
+	// URLs are still forbidden.
+	noAllowListApp := setupTestApp(t)
+	noAllowListTests := []struct {
+		url              string
+		expectedLocation string
+		expectedStatus   int
+	}{
+		{"/redirect-to?url=http://evil.com/", "http://evil.com/", http.StatusFound},
+		{"/redirect-to?url=ftp://evil.com/", "ftp://evil.com/", http.StatusFound},
+		{"/redirect-to?url=/get", "/get", http.StatusFound},
+		{"/redirect-to?url=foo", "", http.StatusForbidden},
+	}
+	for _, test := range noAllowListTests {
+		t.Run("noallowlist"+test.url, func(t *testing.T) {
+			t.Parallel()
+			req := newTestRequest(t, "GET", noAllowListApp.URL(test.url), nil)
+			resp := mustDoRequest(t, noAllowListApp, req)
+			assert.StatusCode(t, resp, test.expectedStatus)
+			if test.expectedStatus >= 400 {
+				assert.BodyEquals(t, resp, noAllowListApp.App.forbiddenRedirectError)
+			} else {
+				assert.Header(t, resp, "Location", test.expectedLocation)
+			}
+		})
+	}
 }
 
 func TestCookies(t *testing.T) {
