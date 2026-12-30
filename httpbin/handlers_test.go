@@ -1565,6 +1565,9 @@ func TestRedirectTo(t *testing.T) {
 		{"/redirect-to?url=http://www.example.com/", "http://www.example.com/", http.StatusFound},
 		{"/redirect-to?url=http://www.example.com/&status_code=307", "http://www.example.com/", http.StatusTemporaryRedirect},
 
+		// userinfo is allowed on absolute URLs whose host is in the allowlist
+		{"/redirect-to?url=http://user:pass@example.org/foo", "http://user:pass@example.org/foo", http.StatusFound},
+
 		{"/redirect-to?url=/get", "/get", http.StatusFound},
 		{"/redirect-to?url=/get&status_code=307", "/get", http.StatusTemporaryRedirect},
 	}
@@ -1610,8 +1613,43 @@ func TestRedirectTo(t *testing.T) {
 		{"/redirect-to?url=https://foo.example.org/foo/bar", http.StatusForbidden}, // subdomains of allowed domains do not match
 		{"/redirect-to?url=https://evil.com", http.StatusForbidden},                // not in allowlist
 
+		// Only http and https schemes are allowed (scheme is case-insensitive)
+		{"/redirect-to?url=HTTPS://example.org", http.StatusFound},
+		{"/redirect-to?url=ftp://example.org", http.StatusForbidden},
+		{"/redirect-to?url=file://example.org/etc/passwd", http.StatusForbidden},
+		{"/redirect-to?url=javascript://example.org/%250aalert(1)", http.StatusForbidden},
+
 		// See https://github.com/mccutchen/go-httpbin/issues/173
 		{"/redirect-to?url=//evil.com", http.StatusForbidden}, // missing scheme to attempt to bypass allowlist
+
+		// Scheme-relative URL to an allowed host is ok
+		{"/redirect-to?url=//example.org/foo", http.StatusFound},
+
+		// Empty-authority URLs parse with an empty host in Go, but browsers
+		// resolve them to an off-site host (e.g. ///evil.com => http://evil.com/)
+		{"/redirect-to?url=///evil.com", http.StatusForbidden},
+		{"/redirect-to?url=////evil.com", http.StatusForbidden},
+		{"/redirect-to?url=///example.org", http.StatusForbidden},
+		{"/redirect-to?url=http:///evil.com", http.StatusForbidden},
+		{"/redirect-to?url=https:///evil.com", http.StatusForbidden},
+		{"/redirect-to?url=http%3A%2F%2F%2Fevil.com", http.StatusForbidden},
+
+		// Absolute URLs without an authority, which browsers resolve to an
+		// off-site host when the scheme differs from the base URL's scheme
+		{"/redirect-to?url=http:evil.com", http.StatusForbidden},
+		{"/redirect-to?url=https:/evil.com", http.StatusForbidden},
+		{"/redirect-to?url=javascript:alert(1)", http.StatusForbidden},
+
+		// Root-relative paths remain allowed
+		{"/redirect-to?url=/", http.StatusFound},
+		{"/redirect-to?url=/get?foo=bar", http.StatusFound},
+
+		// Userinfo with an empty host re-serializes with a leading //
+		{"/redirect-to?url=//foo@/x", http.StatusForbidden},
+
+		// Percent-encoded slashes/backslashes are checked in decoded form
+		{"/redirect-to?url=/%252F/evil.com", http.StatusForbidden},
+		{"/redirect-to?url=/%255Cevil.com", http.StatusForbidden},
 
 		// Percent-encoded scheme/host used to smuggle a disallowed domain
 		// past the allowlist check.
