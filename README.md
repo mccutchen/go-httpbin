@@ -316,8 +316,8 @@ Compared to [ahmetb/go-httpbin][ahmet]:
 
 [ahmet]: https://github.com/ahmetb/go-httpbin
 [alibaba-headers]: https://www.alibabacloud.com/help/en/fc/user-guide/specification-details#section-3f8-5y1-i77
-[DEVELOPMENT.md]: ./DEVELOPMENT.md
 [cosign]: https://github.com/sigstore/cosign
+[DEVELOPMENT.md]: ./DEVELOPMENT.md
 [docker-hub]: https://hub.docker.com/r/mccutchen/go-httpbin/
 [examples/custom-instrumentation]: ./examples/custom-instrumentation/
 [gh]: https://cli.github.com/
@@ -326,10 +326,11 @@ Compared to [ahmetb/go-httpbin][ahmet]:
 [httpbin-repo]: https://github.com/kennethreitz/httpbin
 [httpbingo.org]: https://httpbingo.org/
 [kr]: https://github.com/kennethreitz
+[lfreleng-actions/go-httpbin-action]: https://github.com/lfreleng-actions/go-httpbin-action/
 [mccutchen/httpbingo.org]: https://github.com/mccutchen/httpbingo.org
 [Observer]: https://pkg.go.dev/github.com/mccutchen/go-httpbin/v2/httpbin#Observer
 [Production considerations]: #production-considerations
+[rel]: https://github.com/mccutchen/go-httpbin/releases
 [release workflow]: ./.github/workflows/release.yaml
 [SECURITY.md]: ./SECURITY.md
 [zerolog]: https://github.com/rs/zerolog
-[lfreleng-actions/go-httpbin-action]: https://github.com/lfreleng-actions/go-httpbin-action/
