@@ -85,7 +85,10 @@ jobs:
           name: goreleaser-artifacts
           path: dist/artifacts.json
 
+      # Attestations are only generated for real releases. Dry runs on pull requests
+      # do not push any images, and their artifacts should not be attested.
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: github.event_name == 'release'
         with:
           subject-checksums: ./dist/checksums.txt
 
@@ -93,6 +96,7 @@ jobs:
       # manifest, so we expect to find exactly one unique digest.
       - name: "Get image digest"
         id: image
+        if: github.event_name == 'release'
         run: |
           digest="$(awk '{print $1}' dist/digests.txt | sort -u)"
           if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
@@ -105,12 +109,14 @@ jobs:
       # Pushing attestations to a registry requires exactly one subject, so each
       # registry needs its own step.
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: github.event_name == 'release'
         with:
           subject-name: ghcr.io/${{ github.repository }}
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
 
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: github.event_name == 'release'
         with:
           subject-name: index.docker.io/${{ github.repository }}
           subject-digest: ${{ steps.image.outputs.digest }}
