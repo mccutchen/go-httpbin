@@ -13,8 +13,9 @@ A reasonably complete and well-tested golang port of [Kenneth Reitz][kr]'s
 
 ### Docker/OCI images
 
-Prebuilt images for the `linux/amd64` and `linux/arm64` architectures are
-automatically published to these public registries for every tagged release:
+Prebuilt images with [verifiable provenance](#verifying-releases) for the
+`linux/amd64` and `linux/arm64` architectures are automatically published to
+these public registries for every tagged release:
 - [ghcr.io/mccutchen/go-httpbin][ghcr] (recommended)
 - [mccutchen/go-httpbin][docker-hub]
 
@@ -164,6 +165,15 @@ deployments:
 
 ## Installation
 
+### Prebuilt binaries
+
+Prebuilt binaries for macOS, Linux, and Windows are [published to GitHub][rel]
+with [verifiable](#verifying-releases) signatures and build provenance
+attestations.
+
+
+### Go toolchain
+
 To add go-httpbin as a dependency to an existing golang project (e.g. for use
 in unit tests):
 
@@ -175,6 +185,36 @@ To install the `go-httpbin` binary:
 
 ```
 go install github.com/mccutchen/go-httpbin/v2/cmd/go-httpbin@latest
+```
+
+### Verifying releases
+
+Release artifacts and Docker images are built, signed, and attested by this
+repo's [release workflow][].
+
+To verify the build provenance of a downloaded artifact or an image using the
+[`gh` CLI][gh]:
+
+```bash
+# downloaded artifact
+gh attestation verify go-httpbin-linux-amd64.tar.gz --repo mccutchen/go-httpbin
+
+# remote docker/OCI image
+gh attestation verify oci://ghcr.io/mccutchen/go-httpbin:latest --repo mccutchen/go-httpbin
+```
+
+Releases >= v2.27.1 include a signed `checksums.txt`. To verify a
+downloaded artifact using [cosign][], download `checksums.txt` and
+`checksums.txt.sigstore.json` from the same release, then verify the signature
+followed by the checksum:
+
+```bash
+VERSION=vX.Y.Z # the release being verified
+cosign verify-blob checksums.txt \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity "https://github.com/mccutchen/go-httpbin/.github/workflows/release.yaml@refs/tags/${VERSION}" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --ignore-missing -c checksums.txt
 ```
 
 
@@ -279,17 +319,21 @@ Compared to [ahmetb/go-httpbin][ahmet]:
 
 [ahmet]: https://github.com/ahmetb/go-httpbin
 [alibaba-headers]: https://www.alibabacloud.com/help/en/fc/user-guide/specification-details#section-3f8-5y1-i77
+[cosign]: https://github.com/sigstore/cosign
 [DEVELOPMENT.md]: ./DEVELOPMENT.md
 [docker-hub]: https://hub.docker.com/r/mccutchen/go-httpbin/
 [examples/custom-instrumentation]: ./examples/custom-instrumentation/
+[gh]: https://cli.github.com/
 [ghcr]: https://github.com/mccutchen/go-httpbin/pkgs/container/go-httpbin
 [httpbin-org]: https://httpbin.org/
 [httpbin-repo]: https://github.com/kennethreitz/httpbin
 [httpbingo.org]: https://httpbingo.org/
 [kr]: https://github.com/kennethreitz
+[lfreleng-actions/go-httpbin-action]: https://github.com/lfreleng-actions/go-httpbin-action/
 [mccutchen/httpbingo.org]: https://github.com/mccutchen/httpbingo.org
 [Observer]: https://pkg.go.dev/github.com/mccutchen/go-httpbin/v2/httpbin#Observer
 [Production considerations]: #production-considerations
+[rel]: https://github.com/mccutchen/go-httpbin/releases
+[release workflow]: ./.github/workflows/release.yaml
 [SECURITY.md]: ./SECURITY.md
 [zerolog]: https://github.com/rs/zerolog
-[lfreleng-actions/go-httpbin-action]: https://github.com/lfreleng-actions/go-httpbin-action/

@@ -8,7 +8,8 @@ TEST_ARGS     ?= -race
 
 # 3rd party tools
 GOFUMPT     := go run mvdan.cc/gofumpt@v0.9.2
-GORELEASER  := go run github.com/goreleaser/goreleaser/v2@v2.15.2
+# keep goreleaser version in sync with .github/workflows/release.yaml
+GORELEASER  := go run github.com/goreleaser/goreleaser/v2@v2.20.7
 PINACT      := go run github.com/suzuki-shunsuke/pinact/v4/cmd/pinact@v4.1.0
 REFLEX      := go run github.com/cespare/reflex@v0.3.2
 REVIVE      := go run github.com/mgechev/revive@v1.15.0
@@ -123,5 +124,7 @@ release: clean
 .PHONY: release
 
 release-dry-run: clean
-	$(GORELEASER) release --clean --verbose --snapshot
+	# --snapshot does not imply --skip=sign, and signing would publish a record to
+	# a public transparency log
+	$(GORELEASER) release --clean --verbose --snapshot --skip=sign
 .PHONY: release-dry-run
