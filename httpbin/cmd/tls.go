@@ -12,6 +12,11 @@ import (
 // the contents of the certificate or key file change. If a reload fails (e.g.
 // because a file is mid-write), the previously loaded certificate continues
 // to be served.
+//
+// Note: the primary use case here is a k8s + cert-manager deployment. See
+// this comment for the integration test that was used to verify the
+// implementation, in case we need to revisit it:
+// https://github.com/mccutchen/go-httpbin/pull/277#issuecomment-8241328248
 type certReloader struct {
 	certFile string
 	keyFile  string
