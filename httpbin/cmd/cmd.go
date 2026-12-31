@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/mccutchen/go-httpbin/v2/httpbin"
+	proxyproto "github.com/mccutchen/go-httpbin/v2/internal/proxyproto"
 )
 
 const (
@@ -131,22 +132,23 @@ func mainImpl(args []string, build BuildInfo, getEnvVal func(string) string, get
 // config holds the configuration needed to initialize and run go-httpbin as a
 // standalone server.
 type config struct {
-	Env                    map[string]string
-	AllowedRedirectDomains []string
-	ListenHost             string
-	ExcludeHeaders         string
-	ListenPort             int
-	MaxBodySize            int64
-	MaxDuration            time.Duration
-	Prefix                 string
-	RealHostname           string
-	TLSCertFile            string
-	TLSKeyFile             string
-	LogFormat              string
-	LogLevel               slog.Level
-	SrvMaxHeaderBytes      int
-	SrvReadHeaderTimeout   time.Duration
-	SrvReadTimeout         time.Duration
+	Env                         map[string]string
+	AllowedRedirectDomains      []string
+	ListenHost                  string
+	ExcludeHeaders              string
+	ListenPort                  int
+	MaxBodySize                 int64
+	MaxDuration                 time.Duration
+	Prefix                      string
+	RealHostname                string
+	ProxyProtocolTrustedSources []string
+	TLSCertFile                 string
+	TLSKeyFile                  string
+	LogFormat                   string
+	LogLevel                    slog.Level
+	SrvMaxHeaderBytes           int
+	SrvReadHeaderTimeout        time.Duration
+	SrvReadTimeout              time.Duration
 
 	// If true, endpoints that allow clients to specify a response
 	// Conntent-Type will NOT escape HTML entities in the response body, which
@@ -163,9 +165,10 @@ type config struct {
 	UseFullVersion bool
 
 	// temporary placeholders for arguments that need extra processing
-	rawAllowedRedirectDomains string
-	rawLogLevel               string
-	rawUseRealHostname        bool
+	rawAllowedRedirectDomains      string
+	rawLogLevel                    string
+	rawUseRealHostname             bool
+	rawProxyProtocolTrustedSources string
 }
 
 // ConfigError is used to signal an error with a command line argument or
@@ -194,6 +197,7 @@ func loadConfig(args []string, getEnvVal func(string) string, getEnviron func() 
 	fs.DurationVar(&cfg.MaxDuration, "max-duration", httpbin.DefaultMaxDuration, "Maximum duration a response may take")
 	fs.Int64Var(&cfg.MaxBodySize, "max-body-size", httpbin.DefaultMaxBodySize, "Maximum size of request or response, in bytes")
 	fs.IntVar(&cfg.ListenPort, "port", defaultListenPort, "Port to listen on")
+	fs.StringVar(&cfg.rawProxyProtocolTrustedSources, "proxy-protocol-trusted-sources", "", "Comma-separated list of trusted proxy IPs or CIDRs for PROXY protocol")
 	fs.StringVar(&cfg.rawAllowedRedirectDomains, "allowed-redirect-domains", "", "Comma-separated list of domains the /redirect-to endpoint will allow")
 	fs.StringVar(&cfg.ListenHost, "host", defaultListenHost, "Host to listen on")
 	fs.StringVar(&cfg.Prefix, "prefix", "", "Path prefix (empty or start with slash and does not end with slash)")
@@ -321,10 +325,16 @@ func loadConfig(args []string, getEnvVal func(string) string, getEnviron func() 
 	if cfg.rawAllowedRedirectDomains == "" && getEnvVal("ALLOWED_REDIRECT_DOMAINS") != "" {
 		cfg.rawAllowedRedirectDomains = getEnvVal("ALLOWED_REDIRECT_DOMAINS")
 	}
-	for domain := range strings.SplitSeq(cfg.rawAllowedRedirectDomains, ",") {
-		if strings.TrimSpace(domain) != "" {
-			cfg.AllowedRedirectDomains = append(cfg.AllowedRedirectDomains, strings.TrimSpace(domain))
-		}
+	cfg.AllowedRedirectDomains = splitCSV(cfg.rawAllowedRedirectDomains)
+
+	// split comma-separated list of trusted proxy IPs or CIDRs into a slice,
+	// if given, and reject entries that are neither a valid IP nor CIDR
+	if cfg.rawProxyProtocolTrustedSources == "" && getEnvVal("PROXY_PROTOCOL_TRUSTED_SOURCES") != "" {
+		cfg.rawProxyProtocolTrustedSources = getEnvVal("PROXY_PROTOCOL_TRUSTED_SOURCES")
+	}
+	cfg.ProxyProtocolTrustedSources = splitCSV(cfg.rawProxyProtocolTrustedSources)
+	if err := proxyproto.ValidateTrustedSources(cfg.ProxyProtocolTrustedSources); err != nil {
+		return nil, configErr("invalid proxy protocol trusted sources: %v", err)
 	}
 
 	// set the http.Server options
@@ -358,6 +368,7 @@ func loadConfig(args []string, getEnvVal func(string) string, getEnviron func() 
 	cfg.rawAllowedRedirectDomains = ""
 	cfg.rawLogLevel = ""
 	cfg.rawUseRealHostname = false
+	cfg.rawProxyProtocolTrustedSources = ""
 
 	for _, envVar := range getEnviron() {
 		name, value, _ := strings.Cut(envVar, "=")
@@ -371,6 +382,18 @@ func loadConfig(args []string, getEnvVal func(string) string, getEnviron func() 
 	}
 
 	return cfg, nil
+}
+
+// splitCSV splits a comma-separated string into a slice of trimmed, non-empty
+// entries.
+func splitCSV(raw string) []string {
+	var entries []string
+	for entry := range strings.SplitSeq(raw, ",") {
+		if entry = strings.TrimSpace(entry); entry != "" {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
 }
 
 func getEnvBool(val string) bool {
@@ -427,22 +450,55 @@ func listenAndServeGracefully(srv *http.Server, cfg *config, logger *slog.Logger
 		doneCh <- srv.Shutdown(ctx)
 	}()
 
-	var err error
-	if cfg.TLSCertFile != "" && cfg.TLSKeyFile != "" {
+	useTLS := cfg.TLSCertFile != "" && cfg.TLSKeyFile != ""
+	if useTLS {
 		reloader, loadErr := newCertReloader(cfg.TLSCertFile, cfg.TLSKeyFile, logger)
 		if loadErr != nil {
 			return loadErr
 		}
 		srv.TLSConfig = &tls.Config{GetCertificate: reloader.GetCertificate}
 		logger.Info(fmt.Sprintf("go-httpbin listening on https://%s", srv.Addr))
-		err = srv.ListenAndServeTLS("", "")
 	} else {
 		logger.Info(fmt.Sprintf("go-httpbin listening on http://%s", srv.Addr))
-		err = srv.ListenAndServe()
+	}
+
+	ln, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ln.Close() }()
+
+	wrappedLn, err := wrapProxyProtocolListener(srv, ln, cfg.ProxyProtocolTrustedSources, logger)
+	if err != nil {
+		return err
+	}
+	ln = wrappedLn
+
+	if useTLS {
+		err = srv.ServeTLS(ln, "", "")
+	} else {
+		err = srv.Serve(ln)
 	}
 	if err != nil && err != http.ErrServerClosed {
 		return err
 	}
 
 	return <-doneCh
+}
+
+// wrapProxyProtocolListener wraps ln with PROXY protocol support when trusted
+// sources are configured, and enables the matching ConnContext hook on srv.
+func wrapProxyProtocolListener(srv *http.Server, ln net.Listener, trustedSources []string, logger *slog.Logger) (net.Listener, error) {
+	if len(trustedSources) == 0 {
+		return ln, nil
+	}
+
+	wrapped, err := proxyproto.NewListener(ln, trustedSources, logger)
+	if err != nil {
+		return nil, err
+	}
+
+	srv.ConnContext = proxyproto.ConnContext
+	logger.Info("PROXY protocol parsing enabled", "trusted_sources", trustedSources)
+	return wrapped, nil
 }

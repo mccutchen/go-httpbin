@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	proxyproto "github.com/mccutchen/go-httpbin/v2/internal/proxyproto"
 )
 
 // requestHeaders takes in incoming request and returns an http.Header map
@@ -41,37 +43,50 @@ func getRequestHeaders(r *http.Request, fn headersProcessorFunc) http.Header {
 	return h
 }
 
+// clientIPHeaders lists HTTP headers checked for a client IP, in order of
+// precedence.
+var clientIPHeaders = []string{
+	"Fly-Client-IP",
+	"CF-Connecting-IP",
+	"Fastly-Client-IP",
+	"True-Client-IP",
+	"X-Forwarded-For",
+}
+
+// clientIPWithSource tries to get a reasonable value for the IP address of the
+// client making the request, along with the source it was read from
+// ("proxy-protocol", "header_<name>", or "remote-addr"). Note that header
+// values are trivial to spoof, so do not rely on them for security purposes.
+func clientIPWithSource(r *http.Request) (string, string) {
+	// PROXY protocol comes first because it is connection-authenticated when
+	// its TCP peer is trusted, unlike headers that clients or upstream proxies
+	// can supply.
+	if ip := proxyproto.ClientIP(r.Context()); ip != "" {
+		return ip, "proxy-protocol"
+	}
+
+	for _, header := range clientIPHeaders {
+		if val := r.Header.Get(header); val != "" {
+			ip, _, _ := strings.Cut(val, ",")
+			if ip = strings.TrimSpace(ip); ip != "" {
+				return ip, "header_" + header
+			}
+		}
+	}
+
+	// Finally, fall back on the actual remote addr from the request.
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+		return host, "remote-addr"
+	}
+	return r.RemoteAddr, "remote-addr"
+}
+
 // getClientIP tries to get a reasonable value for the IP address of the
 // client making the request. Note that this value will likely be trivial to
 // spoof, so do not rely on it for security purposes.
 func getClientIP(r *http.Request) string {
-	// Special case some hosting platforms that provide the value directly.
-	if clientIP := r.Header.Get("Fly-Client-IP"); clientIP != "" {
-		return clientIP
-	}
-	if clientIP := r.Header.Get("CF-Connecting-IP"); clientIP != "" {
-		return clientIP
-	}
-	if clientIP := r.Header.Get("Fastly-Client-IP"); clientIP != "" {
-		return clientIP
-	}
-	if clientIP := r.Header.Get("True-Client-IP"); clientIP != "" {
-		return clientIP
-	}
-
-	// Try to pull a reasonable value from the X-Forwarded-For header, if
-	// present, by taking the first entry in a comma-separated list of IPs.
-	if forwardedFor := r.Header.Get("X-Forwarded-For"); forwardedFor != "" {
-		return strings.TrimSpace(strings.SplitN(forwardedFor, ",", 2)[0])
-	}
-
-	// Finally, fall back on the actual remote addr from the request.
-	remoteAddr := r.RemoteAddr
-	if strings.IndexByte(remoteAddr, ':') > 0 {
-		ip, _, _ := net.SplitHostPort(remoteAddr)
-		return ip
-	}
-	return remoteAddr
+	ip, _ := clientIPWithSource(r)
+	return ip
 }
 
 func getURL(r *http.Request) *url.URL {

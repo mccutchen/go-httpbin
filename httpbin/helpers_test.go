@@ -280,8 +280,9 @@ func TestGetClientIP(t *testing.T) {
 	}
 
 	testCases := map[string]struct {
-		given *http.Request
-		want  string
+		given      *http.Request
+		want       string
+		wantSource string
 	}{
 		"custom platform headers take precedence": {
 			given: &http.Request{
@@ -291,7 +292,8 @@ func TestGetClientIP(t *testing.T) {
 				}),
 				RemoteAddr: "0.0.0.0",
 			},
-			want: "9.9.9.9",
+			want:       "9.9.9.9",
+			wantSource: "header_Fly-Client-IP",
 		},
 		"custom cloudflare header take precedence": {
 			given: &http.Request{
@@ -301,7 +303,8 @@ func TestGetClientIP(t *testing.T) {
 				}),
 				RemoteAddr: "0.0.0.0",
 			},
-			want: "9.9.9.9",
+			want:       "9.9.9.9",
+			wantSource: "header_CF-Connecting-IP",
 		},
 		"custom fastly header take precedence": {
 			given: &http.Request{
@@ -311,7 +314,8 @@ func TestGetClientIP(t *testing.T) {
 				}),
 				RemoteAddr: "0.0.0.0",
 			},
-			want: "9.9.9.9",
+			want:       "9.9.9.9",
+			wantSource: "header_Fastly-Client-IP",
 		},
 		"custom akamai header take precedence": {
 			given: &http.Request{
@@ -321,7 +325,8 @@ func TestGetClientIP(t *testing.T) {
 				}),
 				RemoteAddr: "0.0.0.0",
 			},
-			want: "9.9.9.9",
+			want:       "9.9.9.9",
+			wantSource: "header_True-Client-IP",
 		},
 		"x-forwarded-for is parsed": {
 			given: &http.Request{
@@ -330,21 +335,34 @@ func TestGetClientIP(t *testing.T) {
 				}),
 				RemoteAddr: "0.0.0.0",
 			},
-			want: "1.1.1.1",
+			want:       "1.1.1.1",
+			wantSource: "header_X-Forwarded-For",
 		},
 		"remoteaddr is fallback": {
 			given: &http.Request{
 				RemoteAddr: "0.0.0.0",
 			},
-			want: "0.0.0.0",
+			want:       "0.0.0.0",
+			wantSource: "remote-addr",
+		},
+		"remoteaddr with port is stripped": {
+			given: &http.Request{
+				RemoteAddr: "10.0.0.1:1234",
+			},
+			want:       "10.0.0.1",
+			wantSource: "remote-addr",
 		},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, getClientIP(tc.given), tc.want, "incorrect client ip")
+			ip, source := clientIPWithSource(tc.given)
+			assert.Equal(t, ip, tc.want, "incorrect client ip")
+			assert.Equal(t, source, tc.wantSource, "incorrect client ip source")
 		})
 	}
+	// getClientIP is a thin wrapper around clientIPWithSource; spot-check it
+	assert.Equal(t, getClientIP(testCases["x-forwarded-for is parsed"].given), "1.1.1.1", "incorrect client ip")
 }
 
 func TestParseFileDoesntExist(t *testing.T) {

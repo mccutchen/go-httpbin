@@ -1,7 +1,7 @@
 # go-httpbin
 
 A reasonably complete and well-tested golang port of [Kenneth Reitz][kr]'s
-[httpbin][httpbin-org] service, with zero dependencies outside the go stdlib.
+[httpbin][httpbin-org] service.
 
 [![GoDoc](https://pkg.go.dev/badge/github.com/mccutchen/go-httpbin/v2)](https://pkg.go.dev/github.com/mccutchen/go-httpbin/v2)
 [![Build status](https://github.com/mccutchen/go-httpbin/actions/workflows/ci.yaml/badge.svg)](https://github.com/mccutchen/go-httpbin/actions/workflows/ci.yaml)
@@ -113,6 +113,7 @@ variables (or a combination of the two):
 | `-max-duration` | `MAX_DURATION` | Maximum duration a response may take | 10s |
 | `-port` | `PORT` | Port to listen on | 8080 |
 | `-prefix` | `PREFIX` | Prefix of path to listen on (must start with slash and does not end with slash) | |
+| `-proxy-protocol-trusted-sources` | `PROXY_PROTOCOL_TRUSTED_SOURCES` | Comma-separated list of trusted proxy IPs or CIDRs for PROXY protocol | |
 | `-srv-max-header-bytes` | `SRV_MAX_HEADER_BYTES` | Value to use for the http.Server's MaxHeaderBytes option | 16384 |
 | `-srv-read-header-timeout` | `SRV_READ_HEADER_TIMEOUT` | Value to use for the http.Server's ReadHeaderTimeout option | 1s |
 | `-srv-read-timeout` | `SRV_READ_TIMEOUT` | Value to use for the http.Server's ReadTimeout option | 5s |
@@ -132,6 +133,33 @@ variables (or a combination of the two):
 - Command line arguments take precedence over environment variables.
 - See [Production considerations] for recommendations around safe configuration
   of public instances of go-httpbin
+
+#### PROXY protocol
+
+PROXY protocol v1 and v2 parsing is enabled when one or more trusted IPs or
+CIDRs are configured with `-proxy-protocol-trusted-sources` (or
+`PROXY_PROTOCOL_TRUSTED_SOURCES`). The source address is only used for `/ip`
+(and the `origin` response field) when the immediate TCP peer matches the
+configured trusted sources:
+
+```sh
+go-httpbin -proxy-protocol-trusted-sources=10.0.0.0/8,192.168.0.0/16
+```
+
+- A trusted PROXY source takes precedence over `X-Forwarded-For` and similar
+  platform headers; connections without a PROXY header fall back to those
+  headers and the socket address as usual.
+- When enabled, PROXY headers from untrusted peers are consumed and ignored
+  (DEBUG log per connection).
+- Access logs include a `client_ip_source` field showing where the client IP
+  came from: `proxy-protocol`, `header_<name>`, or `remote-addr`.
+
+PROXY protocol parsing is implemented with
+[pires/go-proxyproto](https://github.com/pires/go-proxyproto), the project's
+only third-party dependency.
+
+Only list the addresses of proxies connecting directly to go-httpbin, never
+client networks.
 
 #### Configuring non-root docker images
 
@@ -313,7 +341,6 @@ Compared to [the original][httpbin-org]:
    params, form values)
 
 Compared to [ahmetb/go-httpbin][ahmet]:
- - No dependencies on 3rd party packages
  - More complete implementation of endpoints
 
 

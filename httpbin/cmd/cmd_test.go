@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +44,8 @@ const usage = `Usage of go-httpbin:
     	Port to listen on (default 8080)
   -prefix string
     	Path prefix (empty or start with slash and does not end with slash)
+  -proxy-protocol-trusted-sources string
+    	Comma-separated list of trusted proxy IPs or CIDRs for PROXY protocol
   -srv-max-header-bytes int
     	Value to use for the http.Server's MaxHeaderBytes option (default 16384)
   -srv-read-header-timeout duration
@@ -71,12 +74,13 @@ func TestLoadConfig(t *testing.T) {
 	assert.NilError(t, err)
 
 	testCases := map[string]struct {
-		args        []string
-		env         map[string]string
-		getHostname func() (string, error)
-		wantCfg     *config
-		wantErr     error
-		wantOut     string
+		args          []string
+		env           map[string]string
+		getHostname   func() (string, error)
+		wantCfg       *config
+		wantErr       error
+		wantErrPrefix string
+		wantOut       string
 	}{
 		"defaults": {
 			wantCfg: &config{
@@ -379,6 +383,35 @@ func TestLoadConfig(t *testing.T) {
 			}),
 		},
 
+		// proxy-protocol-trusted-sources
+		"ok PROXY_PROTOCOL_TRUSTED_SOURCES": {
+			env: map[string]string{"PROXY_PROTOCOL_TRUSTED_SOURCES": "10.0.0.0/8, 192.168.1.1"},
+			wantCfg: mergedConfig(defaultCfg, &config{
+				ProxyProtocolTrustedSources: []string{"10.0.0.0/8", "192.168.1.1"},
+			}),
+		},
+		"ok proxy-protocol-trusted-sources CLI takes precedence over env": {
+			args: []string{"-proxy-protocol-trusted-sources=172.16.0.0/12"},
+			env:  map[string]string{"PROXY_PROTOCOL_TRUSTED_SOURCES": "10.0.0.0/8"},
+			wantCfg: mergedConfig(defaultCfg, &config{
+				ProxyProtocolTrustedSources: []string{"172.16.0.0/12"},
+			}),
+		},
+		"ok proxy-protocol-trusted-sources whitespace is normalized": {
+			env: map[string]string{"PROXY_PROTOCOL_TRUSTED_SOURCES": " 10.0.0.0/8, , "},
+			wantCfg: mergedConfig(defaultCfg, &config{
+				ProxyProtocolTrustedSources: []string{"10.0.0.0/8"},
+			}),
+		},
+		"invalid PROXY_PROTOCOL_TRUSTED_SOURCES": {
+			env:           map[string]string{"PROXY_PROTOCOL_TRUSTED_SOURCES": "not-a-cidr"},
+			wantErrPrefix: "invalid proxy protocol trusted sources:",
+		},
+		"invalid -proxy-protocol-trusted-sources": {
+			args:          []string{"-proxy-protocol-trusted-sources=10.0.0.0/99"},
+			wantErrPrefix: "invalid proxy protocol trusted sources:",
+		},
+
 		// log-format
 		"ok use json log format": {
 			args: []string{"-log-format", "json"},
@@ -599,8 +632,12 @@ func TestLoadConfig(t *testing.T) {
 				if tc.wantErr.Error() != err.Error() {
 					t.Fatalf("incorrect error\nwant: %q\ngot:  %q", tc.wantErr, err)
 				}
-			case tc.wantErr != nil:
-				t.Fatalf("want error %q, got nil", tc.wantErr)
+			case tc.wantErrPrefix != "" && err != nil:
+				if !strings.HasPrefix(err.Error(), tc.wantErrPrefix) {
+					t.Fatalf("incorrect error\nwant prefix: %q\ngot:  %q", tc.wantErrPrefix, err)
+				}
+			case tc.wantErr != nil || tc.wantErrPrefix != "":
+				t.Fatalf("want error, got nil")
 			case err != nil:
 				t.Fatalf("got unexpected error: %q", err)
 			}

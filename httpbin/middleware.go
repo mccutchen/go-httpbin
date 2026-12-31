@@ -116,17 +116,19 @@ func observe(o Observer, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mw := &metaResponseWriter{w: w}
 		t := time.Now()
+		clientIP, clientIPSource := clientIPWithSource(r)
 		h.ServeHTTP(mw, r)
 		o(r.Context(), Result{
-			Status:      mw.Status(),
-			Method:      r.Method,
-			URI:         r.URL.RequestURI(),
-			Route:       r.Pattern,
-			Size:        mw.Size(),
-			Duration:    time.Since(t),
-			UserAgent:   r.Header.Get("User-Agent"),
-			ClientIP:    getClientIP(r),
-			RequestSize: r.ContentLength,
+			Status:         mw.Status(),
+			Method:         r.Method,
+			URI:            r.URL.RequestURI(),
+			Route:          r.Pattern,
+			Size:           mw.Size(),
+			Duration:       time.Since(t),
+			UserAgent:      r.Header.Get("User-Agent"),
+			ClientIP:       clientIP,
+			ClientIPSource: clientIPSource,
+			RequestSize:    r.ContentLength,
 		})
 	})
 }
@@ -151,6 +153,9 @@ type Result struct {
 
 	// Request size via, incoming Content-Length header.
 	RequestSize int64
+
+	// Source ClientIP was read from ("proxy-protocol", "header_<name>", or "remote-addr").
+	ClientIPSource string
 }
 
 // Observer is a function that will be called with the details of a handled
@@ -179,6 +184,7 @@ func StdLogObserver(l *slog.Logger) Observer {
 			slog.Float64("duration_ms", result.Duration.Seconds()*1e3),
 			slog.String("user_agent", result.UserAgent),
 			slog.String("client_ip", result.ClientIP),
+			slog.String("client_ip_source", result.ClientIPSource),
 			slog.Int64("request_size_bytes", result.RequestSize),
 		)
 	}
