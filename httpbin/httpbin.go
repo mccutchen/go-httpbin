@@ -11,6 +11,7 @@ const (
 	DefaultMaxBodySize int64 = 1024 * 1024
 	DefaultMaxDuration       = 10 * time.Second
 	DefaultHostname          = "go-httpbin"
+	DefaultRemoteAddr        = "0.0.0.0:0"
 )
 
 // DefaultParams defines default parameter values
@@ -85,6 +86,10 @@ type HTTPBin struct {
 
 	// The hostname to expose via /hostname.
 	hostname string
+
+	// When true, /remote-addr reports the address of the connection.
+	// Left off so a deployment does not reveal it by accident.
+	exposeRemoteAddr bool
 
 	// Version info to expose via /version.
 	version versionResponse
@@ -200,6 +205,7 @@ func (h *HTTPBin) Handler() http.Handler {
 	mux.HandleFunc("/headers", h.Headers)
 	mux.HandleFunc("/hidden-basic-auth/{user}/{password}", h.HiddenBasicAuth)
 	mux.HandleFunc("/hostname", h.Hostname)
+	mux.HandleFunc("/remote-addr", h.RemoteAddr)
 	mux.HandleFunc("/html", h.HTML)
 	mux.HandleFunc("/image", h.ImageAccept)
 	mux.HandleFunc("/image/{kind}", h.Image)

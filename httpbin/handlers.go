@@ -1349,6 +1349,20 @@ func (h *HTTPBin) Hostname(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+// RemoteAddr returns the address of the connection that made the request.
+//
+// That address describes the deployment, so it is only reported when the
+// operator asks for it. Otherwise the endpoint returns a fixed dummy value.
+func (h *HTTPBin) RemoteAddr(w http.ResponseWriter, r *http.Request) {
+	addr := DefaultRemoteAddr
+	if h.exposeRemoteAddr {
+		addr = r.RemoteAddr
+	}
+	writeJSON(http.StatusOK, w, remoteAddrResponse{
+		RemoteAddr: addr,
+	})
+}
+
 // Version - returns version info.
 func (h *HTTPBin) Version(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(http.StatusOK, w, h.version)

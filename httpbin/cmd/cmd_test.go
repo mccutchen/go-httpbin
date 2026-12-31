@@ -25,6 +25,8 @@ const usage = `Usage of go-httpbin:
     	Comma-separated list of domains the /redirect-to endpoint will allow
   -exclude-headers string
     	Drop platform-specific headers. Comma-separated list of headers key to drop, supporting wildcard matching.
+  -expose-remote-addr
+    	Expose the connection's address in the /remote-addr endpoint instead of a dummy value
   -host string
     	Host to listen on (default "0.0.0.0")
   -https-cert-file string
@@ -344,6 +346,18 @@ func TestLoadConfig(t *testing.T) {
 		},
 		"ok USE_REAL_HOSTNAME=false": {
 			env:     map[string]string{"USE_REAL_HOSTNAME": "false"},
+			wantCfg: defaultCfg,
+		},
+		"ok -expose-remote-addr": {
+			args:    []string{"-expose-remote-addr"},
+			wantCfg: mergedConfig(defaultCfg, &config{ExposeRemoteAddr: true}),
+		},
+		"ok EXPOSE_REMOTE_ADDR=1": {
+			env:     map[string]string{"EXPOSE_REMOTE_ADDR": "1"},
+			wantCfg: mergedConfig(defaultCfg, &config{ExposeRemoteAddr: true}),
+		},
+		"ok EXPOSE_REMOTE_ADDR=false": {
+			env:     map[string]string{"EXPOSE_REMOTE_ADDR": "false"},
 			wantCfg: defaultCfg,
 		},
 		"err real hostname error": {

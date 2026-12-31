@@ -39,6 +39,14 @@ func WithHostname(s string) OptionFunc {
 	}
 }
 
+// WithExposeRemoteAddr makes /remote-addr report the address of the
+// connection. Without it the endpoint returns a fixed dummy value.
+func WithExposeRemoteAddr(expose bool) OptionFunc {
+	return func(h *HTTPBin) {
+		h.exposeRemoteAddr = expose
+	}
+}
+
 // WithObserver sets the request observer callback
 func WithObserver(o Observer) OptionFunc {
 	return func(h *HTTPBin) {

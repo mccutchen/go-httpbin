@@ -108,6 +108,10 @@ type hostnameResponse struct {
 	Hostname string `json:"hostname"`
 }
 
+type remoteAddrResponse struct {
+	RemoteAddr string `json:"remote_addr"`
+}
+
 type errorRespnose struct {
 	StatusCode int    `json:"status_code"`
 	Error      string `json:"error"`

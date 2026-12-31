@@ -104,6 +104,9 @@ func mainImpl(args []string, build BuildInfo, getEnvVal func(string) string, get
 	if cfg.RealHostname != "" {
 		opts = append(opts, httpbin.WithHostname(cfg.RealHostname))
 	}
+	if cfg.ExposeRemoteAddr {
+		opts = append(opts, httpbin.WithExposeRemoteAddr(true))
+	}
 	if len(cfg.AllowedRedirectDomains) > 0 {
 		opts = append(opts, httpbin.WithAllowedRedirectDomains(cfg.AllowedRedirectDomains))
 	}
@@ -140,6 +143,7 @@ type config struct {
 	MaxDuration            time.Duration
 	Prefix                 string
 	RealHostname           string
+	ExposeRemoteAddr       bool
 	TLSCertFile            string
 	TLSKeyFile             string
 	LogFormat              string
@@ -191,6 +195,7 @@ func loadConfig(args []string, getEnvVal func(string) string, getEnviron func() 
 	fs := flag.NewFlagSet("go-httpbin", flag.ContinueOnError)
 	fs.BoolVar(&cfg.ShowVersion, "version", false, "Print version and exit")
 	fs.BoolVar(&cfg.rawUseRealHostname, "use-real-hostname", false, "Expose value of os.Hostname() in the /hostname endpoint instead of dummy value")
+	fs.BoolVar(&cfg.ExposeRemoteAddr, "expose-remote-addr", false, "Expose the connection's address in the /remote-addr endpoint instead of a dummy value")
 	fs.DurationVar(&cfg.MaxDuration, "max-duration", httpbin.DefaultMaxDuration, "Maximum duration a response may take")
 	fs.Int64Var(&cfg.MaxBodySize, "max-body-size", httpbin.DefaultMaxBodySize, "Maximum size of request or response, in bytes")
 	fs.IntVar(&cfg.ListenPort, "port", defaultListenPort, "Port to listen on")
@@ -309,6 +314,9 @@ func loadConfig(args []string, getEnvVal func(string) string, getEnviron func() 
 
 	if getEnvBool(getEnvVal("USE_REAL_HOSTNAME")) {
 		cfg.rawUseRealHostname = true
+	}
+	if getEnvBool(getEnvVal("EXPOSE_REMOTE_ADDR")) {
+		cfg.ExposeRemoteAddr = true
 	}
 	if cfg.rawUseRealHostname {
 		cfg.RealHostname, err = getHostname()

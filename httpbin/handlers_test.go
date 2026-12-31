@@ -3777,6 +3777,29 @@ func TestHostname(t *testing.T) {
 	})
 }
 
+func TestRemoteAddr(t *testing.T) {
+	t.Run("dummy value by default", func(t *testing.T) {
+		t.Parallel()
+		app := setupTestApp(t)
+		req := httptest.NewRequest("GET", "/remote-addr", nil)
+		w := httptest.NewRecorder()
+		app.App.RemoteAddr(w, req)
+		result := mustParseResponse[remoteAddrResponse](t, w.Result())
+		assert.Equal(t, result.RemoteAddr, DefaultRemoteAddr, "remote addr mismatch")
+	})
+
+	t.Run("real address when enabled", func(t *testing.T) {
+		t.Parallel()
+		app := setupTestApp(t, WithExposeRemoteAddr(true))
+		req := httptest.NewRequest("GET", "/remote-addr", nil)
+		req.RemoteAddr = "203.0.113.5:4242"
+		w := httptest.NewRecorder()
+		app.App.RemoteAddr(w, req)
+		result := mustParseResponse[remoteAddrResponse](t, w.Result())
+		assert.Equal(t, result.RemoteAddr, "203.0.113.5:4242", "remote addr mismatch")
+	})
+}
+
 func TestVersion(t *testing.T) {
 	t.Run("service only (default)", func(t *testing.T) {
 		t.Parallel()
