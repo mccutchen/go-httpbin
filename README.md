@@ -196,22 +196,25 @@ To verify the build provenance of a downloaded artifact or an image using the
 [`gh` CLI][gh]:
 
 ```bash
-$ gh attestation verify go-httpbin-linux-amd64.tar.gz --repo mccutchen/go-httpbin
-$ gh attestation verify oci://ghcr.io/mccutchen/go-httpbin:latest --repo mccutchen/go-httpbin
+# downloaded artifact
+gh attestation verify go-httpbin-linux-amd64.tar.gz --repo mccutchen/go-httpbin
+
+# remote docker/OCI image
+gh attestation verify oci://ghcr.io/mccutchen/go-httpbin:latest --repo mccutchen/go-httpbin
 ```
 
-Releases after v2.27.0 include a signed `checksums.txt`. To verify a
+Releases >= v2.27.1 include a signed `checksums.txt`. To verify a
 downloaded artifact using [cosign][], download `checksums.txt` and
 `checksums.txt.sigstore.json` from the same release, then verify the signature
 followed by the checksum:
 
 ```bash
-$ VERSION=vX.Y.Z # the release being verified
-$ cosign verify-blob checksums.txt \
+VERSION=vX.Y.Z # the release being verified
+cosign verify-blob checksums.txt \
   --bundle checksums.txt.sigstore.json \
   --certificate-identity "https://github.com/mccutchen/go-httpbin/.github/workflows/release.yaml@refs/tags/${VERSION}" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-$ sha256sum --ignore-missing -c checksums.txt
+sha256sum --ignore-missing -c checksums.txt
 ```
 
 
