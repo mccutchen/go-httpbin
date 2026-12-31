@@ -615,6 +615,9 @@ func TestLoadConfig(t *testing.T) {
 func TestMainImpl(t *testing.T) {
 	t.Parallel()
 
+	certFile, keyFile := keyPairPaths(t)
+	writeKeyPair(t, certFile, keyFile, "localhost")
+
 	testCases := map[string]struct {
 		build       BuildInfo
 		args        []string
@@ -662,6 +665,19 @@ func TestMainImpl(t *testing.T) {
 			wantCode: 1,
 			wantOutFn: func(t *testing.T, out string) {
 				assert.Contains(t, out, `msg="error: listen tcp: address -256: invalid port"`, "server error does not contain expected message")
+			},
+		},
+		"tls server error": {
+			args: []string{
+				"-port", "-256",
+				"-host", "127.0.0.1", // default of 0.0.0.0 causes annoying permission popup on macOS
+				"-https-cert-file", certFile,
+				"-https-key-file", keyFile,
+			},
+			wantCode: 1,
+			wantOutFn: func(t *testing.T, out string) {
+				assert.Contains(t, out, "go-httpbin listening on https://127.0.0.1:-256", "output does not contain expected https listen address")
+				assert.Contains(t, out, `msg="error: listen tcp: address -256: invalid port"`, "tls server error does not contain expected message")
 			},
 		},
 		"tls cert error": {
