@@ -1,14 +1,15 @@
-# The release workflow is triggered by the creation of a GitHub release and
-# builds cross-platform binaries and multi-arch docker images.
-#
-# For each build artifact, build provenance metadata is generated, signed,
-# attested, etc.
+# The release workflow is triggered by pushing a vX.Y.Z tag. Artifacts are
+# attached to a draft GitHub release, which is published only after build
+# provenance attestations are recorded. See RELEASING.md for details.
 name: release
 
 "on":
-  release:
-    types: [published]
-  # Uncomment to test the workflow on pull requests
+  push:
+    tags: ['v*']
+
+  # Uncomment to test the workflow on pull requests in dry-run mode, or push
+  # a vX.Y.Z-rcN tag to exercise the full workflow on a pre-release.
+  #
   # pull_request:
   #   branches: [main]
 
@@ -65,6 +66,9 @@ jobs:
       - name: "Run make release"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Always release the tag that was pushed, even if other tags (e.g. an
+          # earlier -rc) point to the same commit
+          GORELEASER_CURRENT_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
           QUILL_NOTARY_ISSUER: ${{ secrets.QUILL_NOTARY_ISSUER }}
           QUILL_NOTARY_KEY: ${{ secrets.QUILL_NOTARY_KEY }}
           QUILL_NOTARY_KEY_ID: ${{ secrets.QUILL_NOTARY_KEY_ID }}
@@ -74,7 +78,7 @@ jobs:
           # releases we run `make release`
           RELEASE_TARGET: ${{ github.event_name == 'pull_request' && 'release-dry-run' || 'release' }}
         run:
-          # Note that we override the CMD_GORELEASER var to use the binary
+          # Note that we override the GORELEASER var to use the binary
           # installed by the goreleaser/goreleaser-action step above instead
           # of using the Makefile's default `go run ...` approach because it
           # takes a long time to build goreleaser itself.
@@ -85,19 +89,21 @@ jobs:
           name: goreleaser-artifacts
           path: dist/artifacts.json
 
-      # Attestations are only generated for real releases. Dry runs on pull requests
-      # do not push any images, and their artifacts should not be attested.
+      # Attestations are only generated for real releases. Dry runs on pull
+      # requests do not push any images, and their artifacts should not be
+      # attested.
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        if: github.event_name == 'release'
+        if: github.event_name == 'push'
         with:
           subject-checksums: ./dist/checksums.txt
 
-      # Every image tag in both registries should point to the same multi-arch
-      # manifest, so we expect to find exactly one unique digest.
       - name: "Get image digest"
         id: image
-        if: github.event_name == 'release'
+        if: github.event_name == 'push'
         run: |
+          # Every image tag in both registries should point to the same
+          # multi-arch manifest, so we expect to find exactly one unique
+          # digest.
           digest="$(awk '{print $1}' dist/digests.txt | sort -u)"
           if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
             echo "::error::expected exactly one image digest in dist/digests.txt"
@@ -106,18 +112,27 @@ jobs:
           fi
           echo "digest=sha256:${digest}" >> "$GITHUB_OUTPUT"
 
-      # Pushing attestations to a registry requires exactly one subject, so each
-      # registry needs its own step.
+      # Pushing attestations to a registry requires exactly one subject, so
+      # each registry needs its own step.
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        if: github.event_name == 'release'
+        if: github.event_name == 'push'
         with:
           subject-name: ghcr.io/${{ github.repository }}
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
-
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        if: github.event_name == 'release'
+        if: github.event_name == 'push'
         with:
           subject-name: index.docker.io/${{ github.repository }}
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
+
+      # Must be the final step, so a release is only published once its build
+      # artifacts are successfully uploaded *and* build attestations are
+      # successfully recorded. Any failure before this step can be safely
+      # retried.
+      - name: "Publish release"
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

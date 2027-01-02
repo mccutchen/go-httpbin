@@ -1,9 +1,13 @@
 version: 2
 
-# sort tags by date, so that a final release tag will be chosen over a
-# pre-release tag when they point to the same commit.
 git:
+  # sort tags by date, so that a final release tag will be chosen over a
+  # pre-release tag when they point to the same commit.
   tag_sort: "-creatordate"
+  # ignore pre-releases when finding the previous tag, so that release notes
+  # always cover every change since the last published release
+  ignore_tags:
+    - "*-rc*"
 
 builds:
   - main: ./cmd/go-httpbin
@@ -66,8 +70,14 @@ snapshot:
   version_template: "{{ incpatch .Version }}-next"
 
 release:
-  draft: false
+  # leave the release as a draft, to be published by the final step of the
+  # release workflow, after attestations are recorded/uploaded
+  draft: true
   prerelease: auto
+  # when retrying a failed release, reuse its draft (including any edits to
+  # its description) and replace its artifacts
+  use_existing_draft: true
+  replace_existing_artifacts: true
   mode: keep-existing
   preflight:
     # abort before building if the token cannot publish or the release is
@@ -85,8 +95,14 @@ dockers_v2:
     platforms:
       - linux/amd64
       - linux/arm64
-    dockerfile: Dockerfile.release
+    dockerfile: Dockerfile
     sbom: true
+    flags:
+      - >-
+        --provenance=mode=max
+        {{- if isEnvSet "GITHUB_RUN_ID" -}}
+        ,builder-id={{ .Env.GITHUB_SERVER_URL }}/{{ .Env.GITHUB_REPOSITORY }}/actions/runs/{{ .Env.GITHUB_RUN_ID }}/attempts/{{ .Env.GITHUB_RUN_ATTEMPT }}
+        {{- end }}
     labels:
       org.opencontainers.image.created: "{{.Date}}"
       org.opencontainers.image.revision: "{{.FullCommit}}"
@@ -129,8 +145,9 @@ notarize:
         # this timeout + 2m.
         timeout: 18m
 
+# use GitHub's automatically generated release notes
 changelog:
-  disable: true
+  use: github-native
 
 announce:
   skip: true

@@ -150,7 +150,7 @@ deployments:
     --cap-drop ALL \
     --cap-add CAP_NET_BIND_SERVICE \
     ghcr.io/mccutchen/go-httpbin \
-    /bin/go-httpbin -port=80
+    -port=80
   ```
 
 - If you enable HTTPS directly in the image, make sure that the certificate
@@ -285,7 +285,7 @@ public internet, consider tuning it appropriately:
 
 ## Development
 
-See [DEVELOPMENT.md][].
+See [DEVELOPMENT.md][] and [RELEASING.md][].
 
 ## Security
 
@@ -334,6 +334,7 @@ Compared to [ahmetb/go-httpbin][ahmet]:
 [Observer]: https://pkg.go.dev/github.com/mccutchen/go-httpbin/v2/httpbin#Observer
 [Production considerations]: #production-considerations
 [rel]: https://github.com/mccutchen/go-httpbin/releases
+[RELEASING.md]: ./RELEASING.md
 [release workflow]: ./.github/workflows/release.yaml
 [SECURITY.md]: ./SECURITY.md
 [zerolog]: https://github.com/rs/zerolog
