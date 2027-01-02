@@ -13,11 +13,12 @@ Each release includes:
 
 ## Creating a release
 
-Releases should be built by the [Release][] GitHub Actions workflow, which
-runs whenever a version tag is pushed. It attaches all artifacts to a draft
-release, and publishes that release only after everything else has succeeded:
+Releases are built by the [Release][] GitHub Actions workflow, triggered when
+a `vX.Y.Z` tag is pushed.
 
-1. Optionally, [test the release process](#testing-the-release-process)
+To create a release:
+
+1. (Optionally, [test the release process](#testing-the-release-process))
 
 2. Create and push a new `vX.Y.Z` tag:
 
@@ -32,16 +33,14 @@ For a pre-release, use a tag like `vX.Y.Z-rc1`. The release will be marked as
 a pre-release automatically, and its image will be tagged only with that exact
 version, without updating the `latest` or `X.Y` image tags.
 
-> [!IMPORTANT]
-> Do not create releases via the GitHub UI
-
 > [!NOTE]
 > Docker images, including the `latest` and `X.Y` tags, are public as soon as
 > the workflow pushes them, slightly before the release itself. If a later
 > step fails they will remain public even though the release is still a draft.
 >
 > This is a tradeoff we've chosen to allow us to enable GitHub's [immutable
-> releases][] feature while keeping the release workflow relatively simple.
+> releases][] feature while keeping the steps to create a release relatively
+> simple.
 
 ## If the release workflow fails
 
@@ -88,11 +87,10 @@ This requires:
 > If `QUILL_SIGN_P12` is not set, the release will still succeed but its macOS
 > binaries will be neither signed nor notarized.
 
-With the environment variables above exported, and starting from a clean working
-tree:
+Starting from a clean working tree:
 
-1. Make sure that the tag has been pushed to GitHub. This will trigger the release
-   workflow, so make sure that it is not still running.
+1. Make sure that the tag has been pushed to GitHub. **Note:** This will
+   trigger the release workflow, so make sure that it is not still running.
 
 2. Check out the tag and run the release:
 
