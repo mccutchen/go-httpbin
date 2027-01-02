@@ -1,6 +1,10 @@
 # Releasing
 
-Releases are built by [goreleaser][], as configured in [.goreleaser.yaml][].
+Releases are built and published automatically by the [release.yaml][] GitHub
+Actions workflow, triggered when a `vX.Y.Z` tag is pushed. That workflow uses
+[goreleaser][] as configured in [.goreleaser.yaml][] to build and sign the
+release's artifacts.
+
 Each release includes:
 
 - Source archive, SBOMs, and signed checksums
@@ -12,11 +16,6 @@ Each release includes:
   registries
 
 ## Creating a release
-
-Releases are built by the [release.yaml][] GitHub Actions workflow, triggered
-when a `vX.Y.Z` tag is pushed.
-
-To create a release:
 
 1. (Optionally, [test the release process](#testing-the-release-process))
 
