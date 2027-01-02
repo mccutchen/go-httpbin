@@ -10,8 +10,8 @@ name: release
   # Uncomment to test the workflow on pull requests in dry-run mode, or push
   # a vX.Y.Z-rcN tag to exercise the full workflow on a pre-release.
   #
-  pull_request:
-    branches: [main]
+  # pull_request:
+  #   branches: [main]
 
 permissions:
   contents: read

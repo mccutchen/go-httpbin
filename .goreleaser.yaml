@@ -98,11 +98,16 @@ dockers_v2:
     dockerfile: Dockerfile
     sbom: true
     flags:
+      # Record detailed BuildKit provenance except for snapshots, whose images
+      # are loaded into the local docker daemon, which may not support
+      # attestations.
       - >-
+        {{ if not .IsSnapshot -}}
         --provenance=mode=max
         {{- if isEnvSet "GITHUB_RUN_ID" -}}
         ,builder-id={{ .Env.GITHUB_SERVER_URL }}/{{ .Env.GITHUB_REPOSITORY }}/actions/runs/{{ .Env.GITHUB_RUN_ID }}/attempts/{{ .Env.GITHUB_RUN_ATTEMPT }}
         {{- end -}}
+        {{- end }}
     labels:
       org.opencontainers.image.created: "{{.Date}}"
       org.opencontainers.image.revision: "{{.FullCommit}}"
