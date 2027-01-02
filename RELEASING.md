@@ -13,8 +13,8 @@ Each release includes:
 
 ## Creating a release
 
-Releases are built by the [Release][] GitHub Actions workflow, triggered when
-a `vX.Y.Z` tag is pushed.
+Releases are built by the [release.yaml][] GitHub Actions workflow, triggered
+when a `vX.Y.Z` tag is pushed.
 
 To create a release:
 
@@ -26,8 +26,11 @@ To create a release:
        git tag vX.Y.Z origin/main
        git push origin vX.Y.Z
 
-3. Once the workflow has finished successfully, the release will be published
-   with an auto-generated changelog. Edit as necessary.
+3. Watch the triggered [release workflow][] for completion. On success, the
+   release will be published.
+
+4. Edit auto-generated changelog if necessary on success, fix/retry as
+   necessary on failure.
 
 For a pre-release, use a tag like `vX.Y.Z-rc1`. The release will be marked as
 a pre-release automatically, and its image will be tagged only with that exact
@@ -119,6 +122,7 @@ Releases published this way differ from those built by the workflow:
 [hub]: https://hub.docker.com/r/mccutchen/go-httpbin/
 [immutable releases]: https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases
 [Makefile]: /Makefile
-[Release]: /.github/workflows/release.yaml
+[release workflow]: https://github.com/mccutchen/go-httpbin/actions/workflows/release.yaml
+[release.yaml]: /.github/workflows/release.yaml
 [releases]: https://github.com/mccutchen/go-httpbin/releases
 [syft]: https://github.com/anchore/syft
