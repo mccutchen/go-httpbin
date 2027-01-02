@@ -127,9 +127,10 @@ jobs:
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
 
-      # This must remain the last step, so that a release is only made public
-      # once it is complete. Immutable releases cannot be changed after this
-      # point.
+      # Must be the final step, so a release is only published once its build
+      # artifacts are successfully uploaded *and* build attestations are
+      # successfully recorded. Any failure before this step can be safely
+      # retried.
       - name: "Publish release"
         if: github.event_name == 'push'
         env:
